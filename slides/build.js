@@ -153,6 +153,36 @@ async function icon(Comp, color, size = 256) {
     "My question is for which bandwidths and round-trip times that actually beats running locally or sending the raw frame, and which split point is best. (About 45 seconds.)"
   );
 
+  // ---------- 2b. The twist (animated; timing XML added by animate.py) ----------
+  s = pres.addSlide({ masterName: "Content", sectionTitle: "Introduction" });
+  s.addText("The twist: which payload reaches the server first?", { placeholder: "title" });
+  card(s, 0.6, 1.5, 2.9, 3.75, "twist edge card");
+  iconCircle(s, ic.laptop, 1.6, 1.8, 0.9, C.accent1, "twist edge");
+  txt(s, "Edge", { x: 0.6, y: 2.85, w: 2.9, h: 0.5, fontSize: 21, bold: true, fontFace: "Cambria", align: "center" });
+  txt(s, "camera frame in", { x: 0.6, y: 3.35, w: 2.9, h: 0.4, fontSize: 14, color: MUTED, align: "center" });
+  card(s, 9.8, 1.5, 2.9, 3.75, "twist server card");
+  iconCircle(s, ic.server, 10.8, 1.8, 0.9, C.accent4, "twist server");
+  txt(s, "GPU server", { x: 9.8, y: 2.85, w: 2.9, h: 0.5, fontSize: 21, bold: true, fontFace: "Cambria", align: "center" });
+  txt(s, "same link, 100 Mbit/s", { x: 9.8, y: 3.35, w: 2.9, h: 0.4, fontSize: 14, color: MUTED, align: "center" });
+  // lanes
+  txt(s, "Full offload sends the image", { x: 3.8, y: 1.55, w: 5.7, h: 0.35, fontSize: 14, bold: true, color: C.accent2 });
+  s.addShape(pres.shapes.LINE, { x: 3.8, y: 2.4, w: 5.8, h: 0, line: { color: "C5D0D6", width: 1.5, dashType: "dash" }, objectName: "lane 1" });
+  txt(s, "Split A sends the layer1 activation (\"the data shrinks, right?\")", { x: 3.8, y: 2.95, w: 5.8, h: 0.35, fontSize: 14, bold: true, color: C.accent3 });
+  s.addShape(pres.shapes.LINE, { x: 3.8, y: 4.15, w: 5.8, h: 0, line: { color: "C5D0D6", width: 1.5, dashType: "dash" }, objectName: "lane 2" });
+  // packets (animated)
+  s.addText("image\n151 KB", { shape: pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.08, x: 3.8, y: 2.08, w: 0.95, h: 0.64, fill: { color: C.accent2 }, line: { type: "none" }, fontSize: 12, bold: true, color: "FFFFFF", align: "center", valign: "middle", margin: 0, objectName: "packet image" });
+  s.addText("layer1 activation\n3.2 MB  (21×)", { shape: pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.08, x: 3.8, y: 3.45, w: 3.0, h: 1.4, fill: { color: C.accent3 }, line: { type: "none" }, fontSize: 16, bold: true, color: "FFFFFF", align: "center", valign: "middle", margin: 0, objectName: "packet activation" });
+  // punchline (animated)
+  s.addText([
+    { text: "The twist: ", options: { bold: true, color: "7FD3C4" } },
+    { text: "cutting the network makes the payload bigger, not smaller. Every split sends 2.7–21× the image's bytes (wide feature maps, 4-byte floats), so in the first run (preliminary) the edge was fastest running everything itself.", options: { color: "FFFFFF" } },
+  ], { shape: pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.12, x: 0.6, y: 5.5, w: 12.1, h: 1.25, fill: { color: C.text2 }, line: { type: "none" }, fontSize: 17, valign: "middle", inset: 0.3, objectName: "twist punchline" });
+  s.addNotes(
+    "[Click] Here's the twist, as a race over the same 100 Mbit/s link. Full offload sends the image: 151 kilobytes, there in about 12 milliseconds. " +
+    "[Click] Split computing says: run the first layers, the data shrinks, send that. But the layer1 activation is 3.2 megabytes, 21 times the image, so it takes about 21 times longer. " +
+    "[Click] So the twist is that cutting the network makes the payload bigger, not smaller, and on this testbed the edge was fastest running everything itself. The rest of the talk shows how I measured that and when it would change. (About 30 seconds.)"
+  );
+
   // ---------- 3. System context ----------
   pres.addSection({ title: "Method" });
   s = pres.addSlide({ masterName: "Content", sectionTitle: "Method" });
