@@ -12,7 +12,7 @@ STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
 def normalize(frame_u8: np.ndarray, device: str = "cpu") -> torch.Tensor:
     """uint8 (3,H,W) -> normalized float32 (1,3,H,W) on device."""
-    x = torch.from_numpy(np.asarray(frame_u8)).to(device).float().div_(255).unsqueeze(0)
+    x = torch.from_numpy(np.array(frame_u8, copy=True)).to(device).float().div_(255).unsqueeze(0)
     return (x - MEAN.to(device)) / STD.to(device)
 
 
