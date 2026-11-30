@@ -13,8 +13,15 @@ Outputs: summary.csv            n, payload, median of each stage, p95/p99 end-to
                                 modelled from measured medians, with measured winners overlaid
          fig3_stages.png        Deliverable 3: where the time goes (median stage breakdown)
          fig4_tail.png          Deliverable 3: median vs p99 end-to-end per configuration
+         repeatability.csv      per-repeat medians and their spread (runs with --repeats)
+         breakeven.csv          MODEL-PREDICTED break-even bandwidth / server time per configuration
+         baseline.csv           unshaped physical-link cells (profile "none"), if measured
 Model used for the map (check it against the measured cells in winners.csv):
-    T(config) = edge + serialize + server + RTT + bytes * 8 / bandwidth     (full local: edge only)
+    T(config) = edge + serialize + server + RTT + phys + bytes * 8 / bandwidth   (full local: edge only)
+    phys = physical-link overhead per request: median network time of the unshaped "none" cells when
+           present, else the median residual (network - emulated RTT - shaped transfer) of the shaped cells.
+Everything in fig2, next_measurements.csv and breakeven.csv is model output; only the dots in fig2,
+summary.csv, winners.csv (measured_* columns) and repeatability.csv are measurements.
 """
 from __future__ import annotations
 
@@ -66,6 +73,20 @@ def p99_ci(x: pd.Series, reps: int = 2000, seed: int = 0) -> tuple[float, float]
     return float(np.quantile(q, 0.025)), float(np.quantile(q, 0.975))
 
 
+def load_raw(files: list[str]) -> pd.DataFrame:
+    """Read raw CSVs from any client version; older files get rep 0 and run_id from the file name."""
+    parts = []
+    for f in files:
+        d = pd.read_csv(f)
+        if "rep" not in d:
+            d["rep"] = 0
+        if "run_id" not in d:
+            d["run_id"] = Path(f).stem
+        d["run_id"] = d.run_id.fillna(Path(f).stem).astype(str)
+        parts.append(d)
+    return pd.concat(parts, ignore_index=True)
+
+
 def summarize(df: pd.DataFrame) -> pd.DataFrame:
     df = df[df.warmup == 0]
     agg = df.groupby(["config", "profile"]).agg(
@@ -79,14 +100,72 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
     agg["e2e_ms_p99_ci_hi"] = [ci.loc[(c, p)][1] for c, p in zip(agg.config, agg.profile)]
     agg[["rate_mbit", "rtt_ms"]] = agg.profile.apply(lambda p: pd.Series(parse_profile(p)))
     agg["one_way_delay_ms"] = agg.rtt_ms / 2
+    # a p99 is only quoted as a finding when it rests on >= 10 tail samples and its CI is tight
+    agg["p99_reliable"] = (agg.n >= 1000) & ((agg.e2e_ms_p99_ci_hi - agg.e2e_ms_p99_ci_lo) <= 0.10 * agg.e2e_ms_p99)
     agg["order"] = agg.config.map(lambda c: CONFIG_ORDER.index(c) if c in CONFIG_ORDER else 99)
     return agg.sort_values(["rate_mbit", "rtt_ms", "order"]).drop(columns="order")
+
+
+PHYS_MS = 0.0  # physical-link overhead per request, set in main() from the data
+
+
+def physical_overhead(s: pd.DataFrame) -> tuple[float, str]:
+    base = s[(s.profile == "none") & (s.payload_bytes > 0)]
+    if len(base):
+        return float(base.network_ms_p50.median()), "unshaped baseline cells (profile none)"
+    sh = s[(s.payload_bytes > 0) & s.rate_mbit.notna()]
+    if not len(sh):
+        return 0.0, "none available"
+    resid = sh.network_ms_p50 - sh.rtt_ms - sh.payload_bytes * 8 / (sh.rate_mbit * 1e6) * 1e3
+    return float(resid.median()), "residual of shaped cells (network - RTT - transfer)"
 
 
 def model_latency(per: pd.Series, bw: np.ndarray, rtt: np.ndarray) -> np.ndarray:
     if per.payload_bytes == 0:
         return np.full(np.broadcast(bw, rtt).shape, per.edge)
-    return per.edge + per.ser + per.srv + rtt + per.payload_bytes * 8 / (bw * 1e6) * 1e3
+    return per.edge + per.ser + per.srv + rtt + PHYS_MS + per.payload_bytes * 8 / (bw * 1e6) * 1e3
+
+
+def component_table(s: pd.DataFrame, speedup: float = 1.0) -> pd.DataFrame:
+    shaped = s[s.rate_mbit.notna()]
+    per = shaped.groupby("config").agg(edge=("edge_compute_ms_p50", "median"), ser=("serialize_ms_p50", "median"),
+                                       srv=("server_total_ms_p50", "median"), payload_bytes=("payload_bytes", "median"))
+    per["srv"] = per.srv / speedup
+    return per
+
+
+def breakeven(s: pd.DataFrame, rtts=(5, 10, 20, 40), bws=(10, 50, 100, 1000), speedup: float = 1.0) -> pd.DataFrame:
+    """MODEL-PREDICTED conditions under which each offloading configuration would beat full local:
+    the minimum bandwidth at each RTT, and the maximum server time at each bandwidth (RTT 5 ms)."""
+    per = component_table(s, speedup)
+    if "full_local" not in per.index:
+        return pd.DataFrame()
+    local = per.loc["full_local", "edge"]
+    rows = []
+    for c, r in per.iterrows():
+        if r.payload_bytes == 0:
+            continue
+        fixed = r.edge + r.ser + r.srv + PHYS_MS
+        row = {"config": c, "source": "model", "edge_ms": round(r.edge, 2), "server_ms": round(r.srv, 2),
+               "payload_bytes": int(r.payload_bytes), "full_local_ms": round(local, 2), "phys_ms": round(PHYS_MS, 2)}
+        for rtt in rtts:
+            slack = local - fixed - rtt
+            row[f"min_bw_mbit_at_rtt{rtt}"] = round(r.payload_bytes * 8 / (slack * 1e3), 1) if slack > 0 else np.inf
+        for bw in bws:
+            row[f"max_server_ms_at_{bw}mbit_rtt5"] = round(local - (r.edge + r.ser + PHYS_MS + 5 + r.payload_bytes * 8 / (bw * 1e3)), 1)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def repeatability(df: pd.DataFrame) -> pd.DataFrame:
+    """Median end-to-end per (run, repeat) cell, then the spread of those medians across repeats."""
+    d = df[df.warmup == 0]
+    per = d.groupby(["config", "profile", "run_id", "rep"]).e2e_ms.median().rename("e2e_ms_p50").reset_index()
+    agg = per.groupby(["config", "profile"]).e2e_ms_p50.agg(
+        n_repeats="size", rep_median_min="min", rep_median_max="max", rep_median_mean="mean",
+        rep_median_std="std").reset_index()
+    agg["rep_cv"] = agg.rep_median_std / agg.rep_median_mean
+    return agg
 
 
 def fig_payload(s: pd.DataFrame, out: Path, label: str) -> None:
@@ -109,9 +188,8 @@ def fig_payload(s: pd.DataFrame, out: Path, label: str) -> None:
 
 def fig_crossover(s: pd.DataFrame, out: Path, label: str, speedup: float = 1.0,
                   fname: str = "fig2_crossover.png") -> pd.DataFrame:
-    per = s.groupby("config").agg(edge=("edge_compute_ms_p50", "median"), ser=("serialize_ms_p50", "median"),
-                                  srv=("server_total_ms_p50", "median"), payload_bytes=("payload_bytes", "median"))
-    per["srv"] = per.srv / speedup
+    per = component_table(s, speedup)
+    s = s[s.rate_mbit.notna()]
     names = [c for c in CONFIG_ORDER if c in per.index] + [c for c in per.index if c not in CONFIG_ORDER]
     bws, rtts = np.logspace(0, 2, 200), np.linspace(5, 150, 200)
     B, R = np.meshgrid(bws, rtts)
@@ -130,11 +208,12 @@ def fig_crossover(s: pd.DataFrame, out: Path, label: str, speedup: float = 1.0,
         ax.annotate(f"measured: {r.config.replace('_', ' ')}\n{r.e2e_ms_p50:.0f} ms", (r.rate_mbit, r.rtt_ms),
                     textcoords="offset points", xytext=(8, 6), fontsize=8, color=INK)
     handles = [plt.Rectangle((0, 0), 1, 1, color=color_of(names[i]), alpha=0.6) for i in present]
-    ax.legend(handles, [names[i].replace("_", " ") for i in present], title="Fastest (model)",
+    ax.legend(handles, [names[i].replace("_", " ") for i in present], title="Fastest (model-predicted)",
               loc="upper right", fontsize=8, title_fontsize=8, frameon=False)
     ax.set_xscale("log"); ax.set_xlabel("Uplink bandwidth (Mbit/s, log scale)", color=INK)
     ax.set_ylabel("Emulated round-trip time (ms) = 2 x one-way delay", color=INK); style(ax); ax.grid(False)
-    ax.set_title(f"Fastest strategy by bandwidth and RTT\n{label}", loc="left", fontsize=11, color=INK)
+    ax.set_title(f"Fastest strategy by bandwidth and RTT: regions = additive model, dots = measured\n{label}",
+                 loc="left", fontsize=11, color=INK)
     fig.tight_layout(); fig.savefig(out / fname, dpi=200); plt.close(fig)
     # where to measure next: grid points on the modelled boundary between winners
     if speedup == 1:
@@ -161,6 +240,7 @@ def fig_crossover(s: pd.DataFrame, out: Path, label: str, speedup: float = 1.0,
 
 
 def fig_stages(s: pd.DataFrame, out: Path, label: str) -> None:
+    s = s[s.rate_mbit.notna()]
     profs = s.drop_duplicates("profile").sort_values(["rate_mbit", "rtt_ms"]).profile.tolist()
     fig, axes = plt.subplots(len(profs), 1, figsize=(7.5, 1.9 * len(profs) + 0.8), sharex=False)
     axes = np.atleast_1d(axes)
@@ -186,6 +266,7 @@ def fig_stages(s: pd.DataFrame, out: Path, label: str) -> None:
 
 
 def fig_tail(s: pd.DataFrame, out: Path, label: str) -> None:
+    s = s[s.rate_mbit.notna()]
     profs = s.drop_duplicates("profile").sort_values(["rate_mbit", "rtt_ms"]).profile.tolist()
     cfgs = [c for c in CONFIG_ORDER if c in s.config.unique()]
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
@@ -209,24 +290,44 @@ def main() -> None:
     ap.add_argument("--raw", nargs="+", default=["results/raw.csv"])
     ap.add_argument("--outdir", default="results")
     ap.add_argument("--label", default="two-laptop testbed")
+    ap.add_argument("--server-ms", type=float, default=0,
+                    help="what-if: draw the map as if full-model server time were this many ms (other parts scaled "
+                         "in proportion), e.g. the GPU-validated value from validate_gpu.py; writes fig2c_*.png")
     ap.add_argument("--server-speedup", type=float, default=0,
                     help="what-if: also draw the map with server time divided by this factor "
                          "(e.g. a GPU estimate when the run used a CPU server); writes fig2b_*.png")
     a = ap.parse_args()
     out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
     files = [f for pat in a.raw for f in sorted(glob.glob(pat))]
-    s = summarize(pd.concat([pd.read_csv(f) for f in files], ignore_index=True))
+    global PHYS_MS
+    raw = load_raw(files)
+    s = summarize(raw)
     s.round(3).to_csv(out / "summary.csv", index=False)
+    PHYS_MS, phys_src = physical_overhead(s)
+    print(f"physical-link overhead used in the model: {PHYS_MS:.2f} ms ({phys_src})")
+    if (s.profile == "none").any():
+        s[s.profile == "none"].round(3).to_csv(out / "baseline.csv", index=False)
+    rp = repeatability(raw)
+    rp.round(3).to_csv(out / "repeatability.csv", index=False)
+    breakeven(s).to_csv(out / "breakeven.csv", index=False)
     fig_payload(s, out, a.label)
     chk = fig_crossover(s, out, a.label)
     chk.to_csv(out / "winners.csv", index=False)
     if a.server_speedup:
         fig_crossover(s, out, f"WHAT-IF: server time / {a.server_speedup:g} (assumed GPU speedup, not measured)\n{a.label}",
                       a.server_speedup, f"fig2b_crossover_server_x{a.server_speedup:g}.png")
+    if a.server_ms:
+        full = component_table(s).loc["full_offload", "srv"]
+        fig_crossover(s, out, f"WHAT-IF: full-model server time {a.server_ms:g} ms (measured run: {full:.1f} ms)\n{a.label}",
+                      full / a.server_ms, f"fig2c_crossover_server_{a.server_ms:g}ms.png")
+        breakeven(s, speedup=full / a.server_ms).to_csv(out / f"breakeven_server_{a.server_ms:g}ms.csv", index=False)
     fig_stages(s, out, a.label)
     fig_tail(s, out, a.label)
     cols = ["config", "profile", "n", "payload_bytes", "edge_compute_ms_p50", "network_ms_p50", "e2e_ms_p50", "e2e_ms_p99"]
     print(s[cols].round(1).to_string(index=False)); print(); print(chk.to_string(index=False))
+    if rp.n_repeats.max() > 1:
+        print("\nrepeatability (spread of per-repeat medians):"); print(rp.round(2).to_string(index=False))
+    print("\nMODEL-PREDICTED break-even (not measured):"); print(breakeven(s).to_string(index=False))
 
 
 if __name__ == "__main__":
