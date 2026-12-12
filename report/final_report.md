@@ -5,7 +5,7 @@ subtitle: "EE289 Final Report · Fall 2026 · Chih-Kuan Ho (individual project) 
 
 ## Abstract
 
-**Question.** For which uplink bandwidths and round-trip times (RTTs) does splitting a CNN between an edge device and a GPU server, or offloading the raw frame, give lower end-to-end latency than running the model on the edge? **Approach.** We built a two-laptop testbed (Intel CPU laptop as edge, RTX 4060 laptop as server) that runs ResNet-50 locally, fully offloaded, or split after one of four stages. We measured end-to-end latency under emulated 10 and 100 Mbit/s uplinks with 40 and 200 ms RTT and on the unshaped link, with 3 shuffled repeats, and fitted an additive latency model to draw boundaries between the measured cells. **Findings.** Lossless fp32 activations are 2.7–21× larger than the 150 KB raw frame, so no split won anywhere. Full local inference (39.5 ms) was fastest in all four emulated cells, by 40–320 ms; on the unshaped Wi-Fi link full offload won (19.6 ms). The deciding infrastructure factor was the server GPU's power state: 4.3 ms per inference when requests arrive back to back, but 33–34 ms in its idle P8 state, which it entered between sparse requests (confirmed by `nvidia-smi`). The model predicts that a GPU held at full clocks would make full offload win above about 45 Mbit/s at RTTs below 20 ms.
+**Question.** For which uplink bandwidths and round-trip times (RTTs) does splitting a CNN between an edge device and a GPU server, or offloading the raw frame, give lower end-to-end latency than running the model on the edge? **Approach.** I built a two-laptop testbed (Intel CPU laptop as edge, RTX 4060 laptop as server) that runs ResNet-50 locally, fully offloaded, or split after one of four stages. I measured end-to-end latency under emulated 10 and 100 Mbit/s uplinks with 40 and 200 ms RTT and on the unshaped link, with 3 shuffled repeats, and fitted an additive latency model to draw boundaries between the measured cells. **Findings.** Lossless fp32 activations are 2.7–21× larger than the 150 KB raw frame, so no split won anywhere. Full local inference (39.5 ms) was fastest in all four emulated cells, by 40–320 ms; on the unshaped Wi-Fi link full offload won (19.6 ms). The deciding infrastructure factor was the server GPU's power state: 4.3 ms per inference when requests arrive back to back, but 33–34 ms in its idle P8 state, which it entered between sparse requests (confirmed by `nvidia-smi`). The model predicts that a GPU held at full clocks would make full offload win above about 45 Mbit/s at RTTs below 20 ms.
 
 ## 1. Introduction and motivation
 
@@ -13,17 +13,17 @@ Camera-based edge AI (inspection, robotics, assistive devices) needs predictable
 
 > For which combinations of uplink bandwidth (1–100 Mbit/s) and RTT (5–150 ms) does offloading an intermediate activation give lower end-to-end latency than full on-device inference or full raw-frame offloading, and which split point is most efficient?
 
-We measure this on real hardware without assuming that some split must win; "full local stays fastest" is a valid outcome whose limits we quantify (§5). Relative to the checkpoint, the server's unexplained 36 ms was diagnosed and resolved (§4.1), and the instructor's feedback shaped the methodology (Appendix F).
+I measure this on real hardware without assuming that some split must win; "full local stays fastest" is a valid outcome whose limits I quantify (§5). Relative to the checkpoint, the server's unexplained 36 ms was diagnosed and resolved (§4.1), and the instructor's feedback shaped the methodology (Appendix F).
 
 ## 2. Background and system context
 
-**Split computing.** Neurosurgeon [2] showed that the best partition point of a DNN depends on per-layer compute and on the size of each layer's output, and chose it from per-layer profiles. Matsubara et al. [3] survey later work and note that in standard image classifiers the early activations are usually *larger* than the compressed input, so useful splits need a learned bottleneck or compression. The SC2 benchmark [4] evaluates such supervised compression. We study the uncompressed baseline those methods improve on.
+**Split computing.** Neurosurgeon [2] showed that the best partition point of a DNN depends on per-layer compute and on the size of each layer's output, and chose it from per-layer profiles. Matsubara et al. [3] survey later work and note that in standard image classifiers the early activations are usually *larger* than the compressed input, so useful splits need a learned bottleneck or compression. The SC2 benchmark [4] evaluates such supervised compression. I study the uncompressed baseline those methods improve on.
 
-**Workload.** ResNet-50 [5] (8.2 GFLOP, 25.6 M parameters, 224 × 224 input) has a stem, four residual stages (layer1–layer4) and a classifier. We split after each stage (splits A–D). Each split's payload is the fp32 activation tensor (Table 2).
+**Workload.** ResNet-50 [5] (8.2 GFLOP, 25.6 M parameters, 224 × 224 input) has a stem, four residual stages (layer1–layer4) and a classifier. I split after each stage (splits A–D). Each split's payload is the fp32 activation tensor (Table 2).
 
 **Infrastructure.** The edge runs PyTorch on its CPU; the server runs the remaining layers on a laptop GPU whose performance state (P-state) follows load, from P0 (full clocks) to P8 (idle) [7]. Both laptops run Windows, which lacks `tc`/`netem` [1], so the link is shaped in the application (§3.3).
 
-**Result labels.** We mark each number by its source: **[M]** measured on the testbed; **[C]** calculated from measured medians with the latency model of §3.4; **[W]** what-if: the same model with one measured input replaced; **[L]** from literature.
+**Result labels.** I mark each number by its source: **[M]** measured on the testbed; **[C]** calculated from measured medians with the latency model of §3.4; **[W]** what-if: the same model with one measured input replaced; **[L]** from literature.
 
 ## 3. Methodology
 
@@ -55,11 +55,11 @@ Each cell is one configuration under one network profile: 20 warm-up requests (d
 
 ### 3.3 Network emulation: scope
 
-The client shapes the link itself: it waits the one-way delay, paces the payload with a token bucket at the profile rate, and waits the delay again after the reply. This reproduces a fixed propagation delay and a fixed bottleneck rate, deterministically, which is what the compute-versus-transfer trade-off needs. It does **not** reproduce router queuing, TCP congestion control, slow start, loss or retransmission, because the physical link is faster than the shaped rate and the delay is added above the socket. We therefore make no claims about packet-level effects, and tail latencies reflect host and Wi-Fi variation only. The physical link adds a measured per-request residual of **3.2 ms [M]** (median of network − RTT − shaped transfer over the 20 shaped offloading cells, range 2.2–4.0 ms; Appendix D).
+The client shapes the link itself: it waits the one-way delay, paces the payload with a token bucket at the profile rate, and waits the delay again after the reply. This reproduces a fixed propagation delay and a fixed bottleneck rate, deterministically, which is what the compute-versus-transfer trade-off needs. It does **not** reproduce router queuing, TCP congestion control, slow start, loss or retransmission, because the physical link is faster than the shaped rate and the delay is added above the socket. I therefore make no claims about packet-level effects, and tail latencies reflect host and Wi-Fi variation only. The physical link adds a measured per-request residual of **3.2 ms [M]** (median of network − RTT − shaped transfer over the 20 shaped offloading cells, range 2.2–4.0 ms; Appendix D).
 
 ### 3.4 GPU validation and latency model
 
-`validate_gpu.py` checked the CUDA build and parameter placement, then timed every server part back to back and with 50–1,000 ms idle gaps under `nvidia-smi` logging (Appendix A). Between measured cells we use an additive model whose terms are all measured medians:
+`validate_gpu.py` checked the CUDA build and parameter placement, then timed every server part back to back and with 50–1,000 ms idle gaps under `nvidia-smi` logging (Appendix A). Between measured cells I use an additive model whose terms are all measured medians:
 
   T = edge compute + serialization + server time + RTT + physical overhead + payload × 8 / bandwidth (full local: edge compute only).
 
