@@ -144,7 +144,7 @@ Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the
 
 ## Code and Reproducibility
 
-- **Repository:** <https://github.com/KevinCKHo/split-computing-testbed> (tag `final-report`): source (`splitbench/`), scripts, configuration (`configs/experiment.yaml`: model, splits, profiles, N, warm-up, server address), all raw data, tables and figures (`results/`), and a README with laptop setup and reproduction steps.
+- **Repository:** <https://github.com/KevinCKHo/split-computing-testbed> (tag `final-report`): source (`splitbench/`), scripts, configuration (`configs/experiment.yaml`), raw data, tables and figures (`results/`), README with setup and reproduction steps.
 - **Reproduce** (PowerShell): server `final_server.ps1 -Step validate`, then `-Step serve -KeepWarmMs 20`; edge `final_edge.ps1 -Step local | matrix | tail | analyze -ServerMs 4.58`. `breakeven*.csv` and `fig2*` are model output.
 
 ## AI assistance
