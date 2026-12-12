@@ -1,6 +1,6 @@
 ---
 title: "Network-Aware Split Computing for Edge AI: When Does Offloading Beat On-Device Inference?"
-subtitle: "EE289 Final Report · Fall 2026 · Chih-Kuan Ho (individual project) · Code: github.com/KevinCKHo/split-computing-testbed"
+subtitle: "EE289 Final Report · Fall 2026 · Chih-Kuan Ho (individual project) · Code: [https://github.com/KevinCKHo/split-computing-testbed](https://github.com/KevinCKHo/split-computing-testbed)"
 ---
 
 ## Abstract

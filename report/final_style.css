@@ -15,3 +15,4 @@ figure { margin: 4pt 0; text-align: center; break-inside: avoid; } figure img { 
 figcaption { font-size: 8.5pt; color: #55544f; }
 code { font-size: 8.6pt; } a { color: #1c5cab; }
 h2[id^="appendix-a"] { break-before: page; }
+a { white-space: nowrap; hyphens: none; word-break: keep-all; }
