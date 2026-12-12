@@ -13,17 +13,17 @@ Camera-based edge AI (inspection, robotics, assistive devices) needs predictable
 
 > For which combinations of uplink bandwidth (1–100 Mbit/s) and RTT (5–150 ms) does offloading an intermediate activation give lower end-to-end latency than full on-device inference or full raw-frame offloading, and which split point is most efficient?
 
-I measure this on real hardware without assuming that some split must win; "full local stays fastest" is a valid outcome whose limits I quantify (§5). Relative to the checkpoint, the server's unexplained 36 ms was diagnosed and resolved (§4.1), and the instructor's feedback shaped the methodology (Appendix F).
+The range spans weak cellular uplinks up to good Wi-Fi or 5G, and RTTs from a nearby edge server to a distant cloud region or a congested cellular path; only four emulated cells and the unshaped link were measured, and the rest of the range is model output (§4.3). I measure this on real hardware without assuming that some split must win; "full local stays fastest" is a valid outcome whose limits I quantify (§5). Relative to the checkpoint, the server's unexplained 36 ms was diagnosed and resolved (§4.1), and the instructor's feedback shaped the methodology (Appendix F).
 
 ## 2. Background and system context
 
 **Split computing.** Neurosurgeon [2] showed that the best partition point of a DNN depends on per-layer compute and on the size of each layer's output, and chose it from per-layer profiles. Matsubara et al. [3] survey later work and note that in standard image classifiers the early activations are usually *larger* than the compressed input, so useful splits need a learned bottleneck or compression. The SC2 benchmark [4] evaluates such supervised compression. I study the uncompressed baseline those methods improve on.
 
-**Workload.** ResNet-50 [5] (8.2 GFLOP, 25.6 M parameters, 224 × 224 input) has a stem, four residual stages (layer1–layer4) and a classifier. I split after each stage (splits A–D). Each split's payload is the fp32 activation tensor (Table 2).
+**Workload.** ResNet-50 [5] (8.2 GFLOP, 224 × 224 input): a stem, four residual stages and a classifier; I split after each stage (splits A–D, Table 2).
 
 **Infrastructure.** The edge runs PyTorch on its CPU; the server runs the remaining layers on a laptop GPU whose performance state (P-state) follows load, from P0 (full clocks) to P8 (idle) [7]. Both laptops run Windows, which lacks `tc`/`netem` [1], so the link is shaped in the application (§3.3).
 
-**Result labels.** I mark each number by its source: **[M]** measured on the testbed; **[C]** calculated from measured medians with the latency model of §3.4; **[W]** what-if: the same model with one measured input replaced; **[L]** from literature.
+**Result labels.** **[M]** measured; **[C]** calculated from measured medians with the model of §3.4; **[W]** what-if (same model, one input replaced); **[L]** literature.
 
 ## 3. Methodology
 
@@ -117,7 +117,7 @@ With the server as measured, the model predicts full local everywhere, so no ext
 
 ### 4.4 Repeatability and tail latency
 
-Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the 3 repeats [M], and by at most 1.8 % for full local. Every shaped split cell varied by less than 1 %. The largest spreads were in the unshaped cells (Wi-Fi throughput) and in full offload at 100 Mbit/s / 40 ms, where the per-repeat server time followed the GPU state (25.7, 25.5 and 19.3 ms). The checkpoint's 46 ms first-profile outlier for full local did not recur once the order was shuffled. A separate study (Appendix C) traced edge variation to CPU-thread contention at 4–8 threads rather than warm-up. In the N = 1,000 tail cells, 5 of 6 p99 values are reliable [M] (Appendix E). The ranking holds at the tail: at 100 Mbit/s / 40 ms, full local's p99 (73.9 ms) is below full offload's median (79.0 ms).
+Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the 3 repeats [M], and by at most 1.8 % for full local. Every shaped split cell varied by less than 1 %. The largest spreads were in the unshaped cells (Wi-Fi throughput) and in full offload at 100 Mbit/s / 40 ms, where the per-repeat server time followed the GPU state (25.7, 25.5 and 19.3 ms). The checkpoint's 46 ms full-local outlier did not recur with shuffled order; a separate study traced edge variation to CPU-thread contention, not warm-up (Appendix C). In the N = 1,000 tail cells, 5 of 6 p99 values are reliable [M] (Appendix E). The ranking holds at the tail: at 100 Mbit/s / 40 ms, full local's p99 (73.9 ms) is below full offload's median (79.0 ms).
 
 ## 5. Discussion
 
@@ -140,12 +140,12 @@ Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the
 
 **Answer to the question.** With lossless fp32 activations, **no split point is efficient anywhere** in 1–100 Mbit/s × 5–150 ms RTT on this hardware: every split sends 2.7–21× more bytes than the raw frame and adds edge compute. Between the baselines, **full local inference is fastest in every emulated cell [M]**, by 40 ms or more, because the server GPU idles in a low-power state between sparse requests. **Full offload wins only on a fast, low-RTT link with a warm server**: measured on the unshaped link (19.6 vs 39.6 ms) and, by the model, above about 45 Mbit/s at RTTs below 20 ms with a GPU held at full clocks [W].
 
-**Next steps.** (1) Measure the P0 server across the emulated profiles with locked GPU clocks, to test Figure 1's boundary directly. (2) Add a compressed or bottlenecked split (8-bit quantization or an SC2-style encoder [4]) to find the payload size at which a split starts to win. (3) Repeat with `netem` [1] on Linux to include queuing and loss. (4) Measure energy per inference on the edge, where offloading may pay off even when it does not reduce latency.
+**Next steps.** (1) Measure a clock-locked P0 server across the emulated profiles to test Figure 1's boundary. (2) Add a compressed split (8-bit or SC2-style [4]) to find the payload size at which splitting wins. (3) Repeat with `netem` [1] to include queuing and loss. (4) Measure edge energy, where offloading may pay off without reducing latency.
 
 ## Code and Reproducibility
 
 - **Repository:** <https://github.com/KevinCKHo/split-computing-testbed> (tag `final-report`): source (`splitbench/`), scripts, configuration (`configs/experiment.yaml`), raw data, tables and figures (`results/`), README with setup and reproduction steps.
-- **Reproduce** (PowerShell): server `final_server.ps1 -Step validate`, then `-Step serve -KeepWarmMs 20`; edge `final_edge.ps1 -Step local | matrix | tail | analyze -ServerMs 4.58`. `breakeven*.csv` and `fig2*` are model output.
+- **Reproduce** (PowerShell): server `final_server.ps1 -Step validate`, then `-Step serve -KeepWarmMs 20`; edge `final_edge.ps1 -Step local | matrix | tail | analyze -ServerMs 4.58`.
 
 ## AI assistance
 
