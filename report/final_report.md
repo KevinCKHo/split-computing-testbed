@@ -17,7 +17,7 @@ We measure this on real hardware without assuming that some split must win; "ful
 
 ## 2. Background and system context
 
-**Split computing.** Neurosurgeon [2] showed that the best partition point of a DNN depends on per-layer compute and on the size of each layer's output, and chose it from per-layer profiles. Matsubara et al. [3] survey later work and note that in standard image classifiers the early activations are usually *larger* than the compressed input, so useful splits need a learned bottleneck or compression. The SC2 benchmark [4] evaluates such supervised compression. This project deliberately studies the uncompressed baseline that those methods improve on, on commodity laptops.
+**Split computing.** Neurosurgeon [2] showed that the best partition point of a DNN depends on per-layer compute and on the size of each layer's output, and chose it from per-layer profiles. Matsubara et al. [3] survey later work and note that in standard image classifiers the early activations are usually *larger* than the compressed input, so useful splits need a learned bottleneck or compression. The SC2 benchmark [4] evaluates such supervised compression. We study the uncompressed baseline those methods improve on.
 
 **Workload.** ResNet-50 [5] (8.2 GFLOP, 25.6 M parameters, 224 × 224 input) has a stem, four residual stages (layer1–layer4) and a classifier. We split after each stage (splits A–D). Each split's payload is the fp32 activation tensor (Table 2).
 
@@ -51,7 +51,7 @@ We measure this on real hardware without assuming that some split must win; "ful
 
 ### 3.2 Measurement procedure
 
-Each cell is one configuration under one network profile: 20 warm-up requests (discarded), then 200 measured requests, one request in flight, batch size 1, a fixed set of 200 ImageNet validation images. The 4 emulated profiles (10 / 100 Mbit/s uplink × 20 / 100 ms one-way delay, applied in each direction, i.e. 40 / 200 ms emulated RTT) plus the unshaped link were each run **3 times** in one session (Dec 11, 2026, from 21:16 PT), with profile and configuration order shuffled with a fixed seed. Six tail cells were then rerun with N = 1,000. Time is measured on each host with `perf_counter_ns`. Network time = end-to-end − edge compute − serialization − server time, so the laptops' clocks need not be synchronized. The server times its GPU part with CUDA events and with the host clock around a synchronize [6], and an `nvidia-smi` log on the server samples P-state and clocks every 0.2 s. Medians are the primary statistic. A p99 is called reliable only if N ≥ 1,000 and its 95 % bootstrap interval lies within ±10 %.
+Each cell is one configuration under one network profile: 20 warm-up requests (discarded), then 200 measured requests, one request in flight, batch size 1, a fixed set of 200 ImageNet validation images. The 4 emulated profiles (10 / 100 Mbit/s uplink × 20 / 100 ms one-way delay, applied in each direction, i.e. 40 / 200 ms emulated RTT) plus the unshaped link were each run **3 times** in one session (Dec 11, 2026, from 21:16 PT), with profile and configuration order shuffled with a fixed seed. Six tail cells were then rerun with N = 1,000. The matrix was not extended until the GPU baseline had been validated, and all baselines were re-measured afterwards. Both laptops stayed on AC power and the same power plan for the whole session, which is logged with every request and cell, so no run had to be discarded. Time is measured on each host with `perf_counter_ns`. Network time = end-to-end − edge compute − serialization − server time, so the laptops' clocks need not be synchronized. The server times its GPU part with CUDA events and with the host clock around a synchronize [6], and an `nvidia-smi` log on the server samples P-state and clocks every 0.2 s. Medians are the primary statistic. A p99 is called reliable only if N ≥ 1,000 and its 95 % bootstrap interval lies within ±10 %.
 
 ### 3.3 Network emulation: scope
 
@@ -68,16 +68,16 @@ The client shapes the link itself: it waits the one-way delay, paces the payload
 
 ### 4.1 Server GPU baseline: a power-state effect
 
-| Server condition (full ResNet-50) | GPU time p50 | Server path p50 | P-state, SM / mem clock | GPU power |
-| --- | ---: | ---: | --- | ---: |
-| Back to back [M] | 4.35 ms | 4.62 ms | P0, 2535 / 8001 MHz | 42.6 W |
-| 100 ms idle gaps [M] | 27.1 ms | 28.9 ms | P8, 338 / 405 MHz | 6.6 W |
-| 1,000 ms idle gaps [M] | 33.3 ms | 36.4 ms | P8, 210 / 405 MHz | 3.2 W |
-| Server CPU, same laptop [M] | – | 72.2 ms | – | – |
+| Server condition (full ResNet-50) | GPU time p50 | Server path p50 | P-state, SM / mem clock | GPU util. | GPU power |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Back to back [M] | 4.35 ms | 4.62 ms | P0, 2535 / 8001 MHz | 51 % | 42.6 W |
+| 100 ms idle gaps [M] | 27.1 ms | 28.9 ms | P8, 338 / 405 MHz | 17 % | 6.6 W |
+| 1,000 ms idle gaps [M] | 33.3 ms | 36.4 ms | P8, 210 / 405 MHz | 0 % | 3.2 W |
+| Server CPU, same laptop [M] | – | 72.2 ms | – | – | – |
 
 *Table 3. GPU validation run `20261211_210759`; a second run gave 4.31 / 4.58 ms back to back.*
 
-The GPU is fast when busy: 4.3 ms, about 16× faster than the same laptop's CPU. After 100 ms or more of idle time, though, it drops to P8 with a 405 MHz memory clock and takes 27–33 ms. That matches the checkpoint's unexplained 33.6 ms (requests then were 90–2,800 ms apart) and its weight-bandwidth-bound stage costs (Appendix B), so the checkpoint anomaly was a power-state effect, not a CPU fallback. Before `python.exe` was set to the high-performance GPU, even back-to-back runs were unstable (4.96 ms, then 12.1 ms in P3).
+The GPU is fast when busy: 4.3 ms, about 16× faster than the same laptop's CPU. After 100 ms or more of idle time, though, it drops to P8 with a 405 MHz memory clock and takes 27–33 ms. That matches the checkpoint's unexplained 33.6 ms (requests then were 90–2,800 ms apart) and its weight-bandwidth-bound stage costs (Appendix B), so the checkpoint anomaly was a power-state effect, not a CPU fallback. (Before the NVIDIA settings, even back-to-back runs were unstable; Appendix A.)
 
 During the matrix the server ran a keep-warm kernel (a 1024 × 1024 matrix multiply every 20 ms while idle). It was not enough: the server's `nvidia-smi` log shows **P8 at 210 / 405 MHz for 99.2 % of samples in the offloading cells [M]**. The only exceptions were the two cells with the closest-spaced requests: full offload at 100 Mbit/s / 40 ms RTT (P8/P5; 20.8 ms GPU time) and full offload unshaped (P0–P3; 8.0 ms). Everywhere else the full model took 34.0 ms. The emulated cells therefore measure a server in its sparse-request regime, which is what a single stream with one request in flight meets on this hardware.
 
@@ -98,7 +98,7 @@ During the matrix the server ran a keep-warm kernel (a 1024 × 1024 matrix multi
 
 **Payload, not compute, ranks the splits.** Among offloading options, latency rises with bytes sent in every cell: full offload < D < C < B < A. Transfer time dominates. At 10 Mbit/s split A spends 2.6 s on the network against 12 ms of edge compute. No split ever beats full offload: each sends more bytes *and* adds edge compute. Split D's edge part alone (40–43 ms) already costs more than full local.
 
-**Model agreement.** The model predicts the measured winner in 4 of 4 cells [C]. Over all 24 emulated cells it is within 1 % of the measured median, except one: full offload at 100 Mbit/s / 40 ms, overestimated by 12.7 ms because the server ran at 23 ms there instead of the 36 ms median, the power-state effect again.
+**Model agreement.** The model predicts the measured winner in 4 of 4 cells [C]. Over all 24 emulated cells it is within 1 % of the measured median, except full offload at 100 Mbit/s / 40 ms (12.7 ms high, because the server ran at 23 ms there, not 36 ms).
 
 ### 4.3 Where would offloading win? (model)
 
@@ -127,14 +127,14 @@ Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the
 
 - *Latency vs. energy at the server.* Keeping the GPU at P0 draws about 42.6 W, against 3.2–3.5 W idle in P8 [M]. The 30 ms saved per request costs roughly 39 W of continuous power when traffic is sparse. A lightweight keep-warm kernel did not buy the latency without the power (§4.1). Locking clocks or batching several streams onto one GPU are the infrastructure-level ways to get the 4.3 ms.
 - *Payload vs. edge compute.* Splitting later shrinks the payload (21× down to 2.7× the frame) but moves more compute onto the slow edge. With lossless fp32 activations neither end of this trade wins. A useful split needs an activation much smaller than the input, i.e. a learned bottleneck or quantization [3, 4], traded against accuracy and model changes.
-- *Edge vs. offload under uncertainty.* Full local was the most predictable option (repeat CV ≤ 1.8 %) and needs no network. Offloading is faster only when the link has high bandwidth *and* low RTT *and* the server is warm. Losing any one of the three costs 40–320 ms here.
+- *Edge vs. offload.* Full local was the most predictable option (repeat CV ≤ 1.8 %, no network). Offloading wins only with high bandwidth *and* low RTT *and* a warm server; losing any one costs 40–320 ms here.
 - *Wireless vs. wired access.* The Wi-Fi edge added a 3.2 ms residual per request (about 4.9 ms unshaped) and limited throughput to about 190 Mbit/s, and its variation was the largest source of repeat spread.
 
 **Design implications.** For a single stream on similar hardware, run locally unless the server is kept busy and the client is within about 20 ms RTT on a 50+ Mbit/s link; an offloading decision must use the server's cold time (8× the warm time here), not its benchmark time. With an unmodified CNN, payload compression is a precondition for split computing, not an optimization.
 
 **When the result would change (model, [C]).** Full offload would beat full local at 100 Mbit/s and 5 ms RTT if the server path took under 19.1 ms (it takes 4.6 ms warm, 36.4 ms as measured), or, with the server as measured, if local inference took more than 56.8 ms, i.e. on an edge device about 1.4× slower than this laptop.
 
-**Limitations.** App-level shaping only (no queuing, loss or congestion effects). One model, two laptops, batch size 1, one request in flight. The edge was on Wi-Fi. Both laptops used the "Balanced" power plan instead of "Best performance". The P0 server scenario is modelled, not measured, across the emulated profiles. Energy on the edge and multi-stream load were not measured.
+**Limitations.** App-level shaping only (no queuing, loss or congestion effects); one model, two laptops, batch size 1, one request in flight; edge on Wi-Fi; "Balanced" power plan on both laptops; the P0 server is modelled, not measured, across the emulated profiles; edge energy and multi-stream load not measured.
 
 ## 6. Conclusion and next steps
 
@@ -144,9 +144,8 @@ Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the
 
 ## Code and Reproducibility
 
-- **Repository:** <https://github.com/KevinCKHo/split-computing-testbed> (tag `final-report`). It contains the source (`splitbench/`), scripts (`scripts/`), configuration (`configs/experiment.yaml`), all raw data and derived tables and figures (`results/final/`, `results/gpu_validation/`, `results/local_variance/`), and a README covering setup of both laptops and the steps to reproduce every table and figure.
-- **Reproduce** (PowerShell, venv active): server `scripts\final_server.ps1 -Step validate`, then `-Step serve -KeepWarmMs 20`; edge `scripts\final_edge.ps1 -Step local`, `-Step matrix`, `-Step tail`, `-Step analyze -ServerMs 4.58`. Then run `python analysis\gpu_state_by_cell.py <server_gpu log> results\final\raw.csv` for the per-cell P-state table.
-- **Reading the outputs:** `summary.csv` holds medians, p95/p99 and the reliability flag per cell. `winners.csv` compares measured and model winners. `breakeven*.csv` and `fig2*` are model output; only the dots in `fig2*` are measurements.
+- **Repository:** <https://github.com/KevinCKHo/split-computing-testbed> (tag `final-report`): source (`splitbench/`), scripts, configuration (`configs/experiment.yaml`: model, splits, profiles, N, warm-up, server address), all raw data, tables and figures (`results/`), and a README with laptop setup and reproduction steps.
+- **Reproduce** (PowerShell): server `final_server.ps1 -Step validate`, then `-Step serve -KeepWarmMs 20`; edge `final_edge.ps1 -Step local | matrix | tail | analyze -ServerMs 4.58`; `analysis\gpu_state_by_cell.py` for per-cell P-states. In outputs, `breakeven*.csv` and `fig2*` are model results; `summary.csv` is measured.
 
 ## AI assistance
 
