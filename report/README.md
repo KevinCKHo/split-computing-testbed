@@ -30,5 +30,5 @@ the simulated run in `results/simulated/` is a cross-check. Figure:
 ## Final report (draft)
 
 - `final_report.md`: final report draft revised for the checkpoint feedback; `final_report.docx` is built from it
-  with `pandoc final_report.md -o final_report.docx`. Every ⟦PENDING⟧ marker is a number that must come from the reruns.
+  with `cd report; pandoc final_report.md -o final_report.docx` (figures are embedded from `../results/final/`). All numbers come from the Dec 11 reruns in `results/`.
 - `RERUN_CHECKLIST.md`: the measurements to rerun on the two laptops, in order, and which report section each fills.

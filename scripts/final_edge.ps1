@@ -35,7 +35,7 @@ foreach ($s in $steps) {
         }
         "analyze" {
             $extra = if ($ServerMs -gt 0) { @("--server-ms", "$ServerMs") } else { @() }
-            python analysis\analyze.py --raw "$out\raw.csv" --outdir "$out" --label "two-laptop testbed, GPU-validated server" @extra
+            python analysis\analyze.py --raw "$out\raw.csv" --outdir "$out" --label "two-laptop testbed, Dec 11 rerun, 3 repeats" @extra
             python analysis\analyze.py --raw "$out\raw_tail.csv" --outdir "$out\tail" --label "tail cells, N = $TailRequests"
         }
     }
