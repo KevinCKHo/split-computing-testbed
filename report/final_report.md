@@ -149,7 +149,7 @@ Per-repeat medians varied by at most 6.5 % (coefficient of variation) across the
 
 ## AI assistance
 
-Anthropic's Claude (via Claude Code) was used to write the testbed and analysis code, to analyse the logs, and to draft and revise this report, including filling the tables from the logged data files. The author ran all measurements on the two laptops, checked the numbers against the data files, checked that the cited references exist, and reviewed all text and design choices, and is responsible for the content.
+I used Anthropic's Claude (via Claude Code) to help write the testbed and analysis code, analyse the logs, and draft the report and fill its tables from the logged data files. I ran all measurements on the two laptops, checked the numbers against the data files, confirmed that the cited references exist, and reviewed and revised the report text and all design choices. I am responsible for the content.
 
 ## References
 
