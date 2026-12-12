@@ -18,8 +18,9 @@ Outputs: summary.csv            n, payload, median of each stage, p95/p99 end-to
          baseline.csv           unshaped physical-link cells (profile "none"), if measured
 Model used for the map (check it against the measured cells in winners.csv):
     T(config) = edge + serialize + server + RTT + phys + bytes * 8 / bandwidth   (full local: edge only)
-    phys = physical-link overhead per request: median network time of the unshaped "none" cells when
-           present, else the median residual (network - emulated RTT - shaped transfer) of the shaped cells.
+    phys = physical-link overhead per request: median residual (network - emulated RTT - shaped transfer)
+           of the shaped cells. (The unshaped "none" cells include the payload's transfer over the physical
+           link, so they are fitted separately: intercept + bytes / throughput, printed and in baseline.csv.)
 Everything in fig2, next_measurements.csv and breakeven.csv is model output; only the dots in fig2,
 summary.csv, winners.csv (measured_* columns) and repeatability.csv are measurements.
 """
@@ -110,14 +111,31 @@ PHYS_MS = 0.0  # physical-link overhead per request, set in main() from the data
 
 
 def physical_overhead(s: pd.DataFrame) -> tuple[float, str]:
-    base = s[(s.profile == "none") & (s.payload_bytes > 0)]
-    if len(base):
-        return float(base.network_ms_p50.median()), "unshaped baseline cells (profile none)"
+    """Fixed per-request overhead of the physical link, as the model needs it: the median residual
+    (network - emulated RTT - shaped transfer) of the shaped cells.
+
+    The unshaped "none" cells are NOT used for this term: their network time also contains the
+    payload's own transfer over the physical link, so their median across configurations mostly
+    measures the middle payload size (split C, 803 KB), not a per-request overhead. They are
+    summarized separately by baseline_link()."""
     sh = s[(s.payload_bytes > 0) & s.rate_mbit.notna()]
-    if not len(sh):
-        return 0.0, "none available"
-    resid = sh.network_ms_p50 - sh.rtt_ms - sh.payload_bytes * 8 / (sh.rate_mbit * 1e6) * 1e3
-    return float(resid.median()), "residual of shaped cells (network - RTT - transfer)"
+    if len(sh):
+        resid = sh.network_ms_p50 - sh.rtt_ms - sh.payload_bytes * 8 / (sh.rate_mbit * 1e6) * 1e3
+        return float(resid.median()), "median residual of shaped cells (network - RTT - shaped transfer)"
+    base = s[(s.profile == "none") & (s.payload_bytes > 0)]
+    if len(base) >= 2:
+        return baseline_link(s)[0], "intercept of unshaped cells (network time vs payload bytes)"
+    return 0.0, "none available"
+
+
+def baseline_link(s: pd.DataFrame) -> tuple[float, float]:
+    """Unshaped cells: least-squares fit network_ms = intercept + bytes / throughput.
+    Returns (intercept ms, effective throughput Mbit/s); NaNs if fewer than two cells."""
+    base = s[(s.profile == "none") & (s.payload_bytes > 0)]
+    if len(base) < 2:
+        return float("nan"), float("nan")
+    slope, icpt = np.polyfit(base.payload_bytes, base.network_ms_p50, 1)  # ms per byte
+    return float(icpt), float(8 / (slope * 1e3))
 
 
 def model_latency(per: pd.Series, bw: np.ndarray, rtt: np.ndarray) -> np.ndarray:
@@ -307,6 +325,8 @@ def main() -> None:
     print(f"physical-link overhead used in the model: {PHYS_MS:.2f} ms ({phys_src})")
     if (s.profile == "none").any():
         s[s.profile == "none"].round(3).to_csv(out / "baseline.csv", index=False)
+        icpt, thr = baseline_link(s)
+        print(f"unshaped physical link: network = {icpt:.2f} ms + bytes at {thr:.0f} Mbit/s (fit over the none cells)")
     rp = repeatability(raw)
     rp.round(3).to_csv(out / "repeatability.csv", index=False)
     breakeven(s).to_csv(out / "breakeven.csv", index=False)
