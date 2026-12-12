@@ -23,9 +23,13 @@ is an optional, more precise path for link emulation (see [Link shaping](#link-s
 | `splitbench/model.py` | splits torchvision ResNet into edge / server parts |
 | `splitbench/protocol.py` | length-prefixed binary tensor framing over TCP (no pickle) |
 | `splitbench/shaper.py` | app-level link emulation: token-bucket rate + one-way delay each way |
-| `splitbench/server.py` | GPU inference server, CUDA-event timing |
+| `splitbench/server.py` | GPU inference server: refuses a silent CPU fallback, warm-up per part, CUDA-event + synchronized timing, optional nvidia-smi log and keep-warm |
+| `splitbench/envinfo.py` | torch/CUDA/driver/GPU, AC power, power plan, CPU clock; nvidia-smi sampler |
 | `splitbench/client.py` | edge client, per-stage timing, one CSV row per request |
-| `scripts/run_matrix.py` | every config x every profile, writes `results/raw.csv` |
+| `scripts/run_matrix.py` | every config x every profile, writes `results/raw.csv`; `--repeats --shuffle --baseline --settle-s --requests` |
+| `scripts/validate_gpu.py` | server GPU baseline validation: placement, three timers, idle-gap test, CPU reference, nvidia-smi |
+| `scripts/local_variance.py` | edge full-local variation study: warm-up, drift across blocks, thread count, power |
+| `scripts/final_server.ps1`, `scripts/final_edge.ps1` | the exact rerun sequence for the final report |
 | `scripts/win_qos.ps1` | Windows built-in QoS uplink rate limit (OS-level) |
 | `scripts/netem.sh` | Linux tc htb + netem (Ubuntu USB path) |
 | `scripts/payload_profile.py` | Deliverable 1: raw vs activation bytes per split point |
@@ -91,13 +95,45 @@ browsers, OneDrive and game launchers. On the server, set the NVIDIA Control Pan
 management mode to "Prefer maximum performance". Let each run warm up (the client does 20
 warm-up requests per configuration).
 
+## Reproducing the final-report results
+
+The final report's numbers come from this sequence (both laptops on AC power, Windows power mode
+"Best performance", same link for every step). Commands are PowerShell from the repo folder with
+the venv active. `report/RERUN_CHECKLIST.md` has the same steps as a checklist with expected outputs.
+
+| Step | Machine | Command | Output |
+| --- | --- | --- | --- |
+| 1. GPU baseline validation | server | `.\scripts\final_server.ps1 -Step validate` | `results/gpu_validation/<time>/summary.csv` |
+| 2. Start the server | server | `.\scripts\final_server.ps1 -Step serve` | `results/final/server_gpu_*.csv`, `server_env.jsonl` |
+| 3. Full-local variation | edge | `.\scripts\final_edge.ps1 -Step local` | `results/local_variance/<time>/summary.csv` |
+| 4. Matrix, 3 repeats + unshaped baseline | edge | `.\scripts\final_edge.ps1 -Step matrix` | `results/final/raw.csv`, `raw.csv.meta.jsonl` |
+| 5. Tail cells, N = 1000 | edge | `.\scripts\final_edge.ps1 -Step tail` | `results/final/raw_tail.csv` |
+| 6. Analysis | either | `.\scripts\final_edge.ps1 -Step analyze -ServerMs <GPU ms from step 1>` | `results/final/*.csv`, `fig*.png` |
+
+Experimental configuration: `configs/experiment.yaml` (ResNet-50, torchvision ImageNet weights,
+224 x 224, fp32 activations, 6 configurations, 2 x 2 profiles, 20 warm-up + 200 measured requests per
+cell, 1000 for tail cells), app-level shaper (`splitbench/shaper.py`), server `--warmup 20`.
+
+### GPU validation (server)
+
+`scripts/validate_gpu.py` exits with an error on a CPU-only PyTorch or when CUDA is unavailable,
+checks that every server part's parameters live on the GPU, then times each part with CUDA events,
+with the host clock around forward + `torch.cuda.synchronize()`, and along the full server path
+(copy in, forward, top-5 out), after 50 warm-up iterations. It repeats the full model with idle gaps
+between requests (the matrix leaves the GPU idle 50-2,800 ms per request) and times the model on
+the CPU for reference, while sampling `nvidia-smi` every 100 ms (P-state, clocks, utilization,
+power, throttle reasons). If the full model takes more than 15 ms on the GPU it prints the power
+settings to fix. The server itself now refuses to start on the CPU unless `--device cpu` is given,
+logs its state to `results/server_env.jsonl`, and returns its device name with every reply
+(`server_device` column).
+
 ## Link shaping
 
 Windows has no built-in equivalent of Linux `tc netem`. Three options, in order of setup effort:
 
 | Option | Rate | Delay | Loss / jitter | Realism | Use for |
 | --- | --- | --- | --- | --- | --- |
-| `--shaper app` (default) | token bucket in the client | sleep each way | no | deterministic model of the link; no TCP queue or cwnd effects | Deliverables 1-2, the main matrix |
+| `--shaper app` (default) | token bucket in the client | sleep each way | no | deterministic model of the link; no TCP congestion control, retransmission or router queuing effects | Deliverables 1-2, the main matrix |
 | `--shaper qos` | Windows QoS throttle (OS, real TCP) | app sleep each way | no | real TCP pacing on the uplink | bottleneck analysis (socket buffers) |
 | Ubuntu live USB on the edge, `--shaper netem` | tc htb | netem | yes | packet level, the proposal's original design | loss, jitter, retransmission traces |
 

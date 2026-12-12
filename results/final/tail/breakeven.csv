@@ -1,0 +1,3 @@
+config,source,edge_ms,server_ms,payload_bytes,full_local_ms,phys_ms,min_bw_mbit_at_rtt5,min_bw_mbit_at_rtt10,min_bw_mbit_at_rtt20,min_bw_mbit_at_rtt40,max_server_ms_at_10mbit_rtt5,max_server_ms_at_50mbit_rtt5,max_server_ms_at_100mbit_rtt5,max_server_ms_at_1000mbit_rtt5
+full_offload,model,0.0,29.75,150654,39.32,3.39,1165.9,inf,inf,inf,-89.7,6.7,18.7,29.6
+split_D_layer4,model,41.89,2.41,401542,39.32,3.39,inf,inf,inf,inf,-332.4,-75.4,-43.2,-14.3

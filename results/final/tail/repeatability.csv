@@ -1,0 +1,7 @@
+config,profile,n_repeats,rep_median_min,rep_median_max,rep_median_mean,rep_median_std,rep_cv
+full_local,bw100_d100,1,39.109,39.109,39.109,,
+full_local,bw100_d20,1,39.547,39.547,39.547,,
+full_offload,bw100_d100,1,252.145,252.145,252.145,,
+full_offload,bw100_d20,1,79.017,79.017,79.017,,
+split_D_layer4,bw100_d100,1,281.636,281.636,281.636,,
+split_D_layer4,bw100_d20,1,119.784,119.784,119.784,,

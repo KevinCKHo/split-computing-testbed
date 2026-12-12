@@ -4,6 +4,8 @@ pretrained: true          # torchvision ImageNet weights, no fine-tuning
 input_size: 224
 num_frames: 200           # N measured requests per (config x profile)
 warmup: 20
+requests_per_cell: 200    # measured requests per cell (frames are cycled when > num_frames);
+                          # the tail-latency cells of the final report use 1000 (scripts/final_edge.ps1)
 payload_dtype: float32    # float32 = lossless (proposal default); float16 is an optional variant
 
 server:

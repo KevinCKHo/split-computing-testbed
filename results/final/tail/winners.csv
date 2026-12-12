@@ -1,0 +1,3 @@
+profile,measured_winner,measured_ms,model_winner,model_ms
+bw100_d100,full_local,39.1,full_local,39.3
+bw100_d20,full_local,39.5,full_local,39.3

@@ -41,3 +41,26 @@ def test_protocol_roundtrip():
     t.join()
     assert header["req"] == 7 and header["split"] == "layer1"
     np.testing.assert_array_equal(got, arr)
+
+
+def test_envinfo_runs_without_gpu_tools():
+    from splitbench import envinfo
+    rec = envinfo.collect("cpu", role="test")
+    assert rec["torch"] and "ac_online" in rec and "cuda_available" in rec
+    assert set(envinfo.power_snapshot()) >= {"ac_online", "cpu_mhz"}
+
+
+def test_analyze_reads_old_and_new_raw(tmp_path):
+    import importlib.util
+    import pandas as pd
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("analyze", Path(__file__).parents[1] / "analysis/analyze.py")
+    an = importlib.util.module_from_spec(spec); spec.loader.exec_module(an)
+    old = pd.DataFrame({"config": ["full_local"] * 3, "profile": ["bw10_d20"] * 3, "req": [0, 1, 2],
+                        "warmup": [1, 0, 0], "payload_bytes": 0, "edge_compute_ms": [50, 40, 42],
+                        "serialize_ms": 0.0, "network_ms": 0.0, "server_total_ms": 0.0, "e2e_ms": [50, 40, 42]})
+    new = old.assign(rep=1, run_id="r2", e2e_ms=[50, 38, 39])
+    old.to_csv(tmp_path / "old.csv", index=False); new.to_csv(tmp_path / "new.csv", index=False)
+    raw = an.load_raw([str(tmp_path / "old.csv"), str(tmp_path / "new.csv")])
+    rp = an.repeatability(raw)
+    assert rp.n_repeats.iloc[0] == 2 and rp.rep_median_min.iloc[0] == 38.5

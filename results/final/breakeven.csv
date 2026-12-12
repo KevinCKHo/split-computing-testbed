@@ -1,0 +1,6 @@
+config,source,edge_ms,server_ms,payload_bytes,full_local_ms,phys_ms,min_bw_mbit_at_rtt5,min_bw_mbit_at_rtt10,min_bw_mbit_at_rtt20,min_bw_mbit_at_rtt40,max_server_ms_at_10mbit_rtt5,max_server_ms_at_50mbit_rtt5,max_server_ms_at_100mbit_rtt5,max_server_ms_at_1000mbit_rtt5
+full_offload,model,0.0,36.35,150654,39.53,3.24,inf,inf,inf,inf,-89.4,7.0,19.1,29.9
+split_A_early,model,12.44,33.2,3211400,39.53,3.24,inf,inf,inf,inf,-2552.6,-497.3,-240.4,-9.1
+split_B_mid,model,20.8,27.06,1605768,39.53,3.24,inf,inf,inf,inf,-1275.4,-247.7,-119.2,-3.6
+split_C_late,model,33.1,16.42,802952,39.53,3.24,inf,inf,inf,inf,-644.4,-130.5,-66.3,-8.5
+split_D_layer4,model,43.18,2.56,401542,39.53,3.24,inf,inf,inf,inf,-333.3,-76.3,-44.2,-15.3

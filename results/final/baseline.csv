@@ -1,0 +1,7 @@
+config,profile,n,payload_bytes,edge_compute_ms_p50,serialize_ms_p50,network_ms_p50,server_total_ms_p50,e2e_ms_p50,e2e_ms_p95,e2e_ms_p99,e2e_ms_p99_ci_lo,e2e_ms_p99_ci_hi,rate_mbit,rtt_ms,one_way_delay_ms,p99_reliable
+full_local,none,600,0.0,39.635,0.0,0.0,0.0,39.64,43.008,54.932,46.85,59.664,,,,False
+full_offload,none,600,150654.0,0.0,0.129,10.598,8.812,19.6,26.061,50.256,28.808,120.027,,,,False
+split_A_early,none,600,3211400.0,11.571,2.277,138.837,33.216,186.526,221.071,230.993,225.607,251.369,,,,False
+split_B_mid,none,600,1605768.0,19.951,1.261,76.869,26.849,125.782,142.399,148.47,146.027,154.198,,,,False
+split_C_late,none,600,802952.0,30.808,0.221,36.43,16.459,84.312,93.376,105.664,99.406,118.378,,,,False
+split_D_layer4,none,600,401542.0,40.034,0.168,22.273,2.446,65.346,73.029,77.118,75.661,92.416,,,,False

@@ -26,3 +26,9 @@ the simulated run in `results/simulated/` is a cross-check. Figure:
 | Cite external materials | References | Done (proposal refs 6 and 7 dropped: ref 7 reuses ref 4's DOI) |
 | Acknowledge substantial AI assistance | "AI assistance" section | Done; review wording |
 | Single PDF via Canvas | `checkpoint.pdf` | Kevin submits |
+
+## Final report (draft)
+
+- `final_report.md`: final report draft revised for the checkpoint feedback; `final_report.docx` is built from it
+  with `cd report; pandoc final_report.md -o final_report.docx` (figures are embedded from `../results/final/`). PDF: `pandoc final_report.md -s --css final_style.css --embed-resources -o final_report.html`, then print to PDF (Letter); body is 6 pages, references and appendices follow. All numbers come from the Dec 11 reruns in `results/`.
+- `RERUN_CHECKLIST.md`: the measurements to rerun on the two laptops, in order, and which report section each fills.
